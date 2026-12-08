@@ -1,7 +1,11 @@
-name: Build waitcmd
+name: Build and release waitcmd
 
 on:
   push:
+    branches:
+      - "**"
+    tags:
+      - "v*"
   pull_request:
   workflow_dispatch:
 
@@ -18,14 +22,18 @@ jobs:
         include:
           - name: windows-x64
             runner: windows-latest
+            binary: waitcmd-windows-x86_64.exe
           - name: linux-x64
-            runner: ubuntu-24.04
+            runner: ubuntu-22.04
+            binary: waitcmd-linux-x86_64
             package_arch: amd64
           - name: linux-arm64
-            runner: ubuntu-24.04-arm
+            runner: ubuntu-22.04-arm
+            binary: waitcmd-linux-aarch64
             package_arch: arm64
           - name: macos-universal
             runner: macos-latest
+            binary: waitcmd-macos-universal
 
     steps:
       - uses: actions/checkout@v4
@@ -35,25 +43,25 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          cl /nologo /std:c11 /O2 /W4 /Fe:dist\waitcmd.exe waitcmd.c
+          cl /nologo /std:c11 /O2 /W4 /Fe:dist\${{ matrix.binary }} waitcmd.c
 
-      - name: Build Linux and Debian package
+      - name: Build Linux binary and Debian package
         if: runner.os == 'Linux'
         shell: bash
         env:
           PACKAGE_VERSION: 0.1.${{ github.run_number }}
           DEB_ARCH: ${{ matrix.package_arch }}
+          BINARY: ${{ matrix.binary }}
         run: |
           set -euo pipefail
 
           mkdir -p dist packages
-          cc -std=c11 -O2 -Wall -Wextra -Wpedantic waitcmd.c -o dist/waitcmd
+          cc -std=c11 -O2 -Wall -Wextra -Wpedantic waitcmd.c -o "dist/$BINARY"
 
           pkgdir="$(mktemp -d)"
           trap 'rm -rf "$pkgdir"' EXIT
 
-          install -D -m 0755 dist/waitcmd \
-            "$pkgdir/usr/bin/waitcmd"
+          install -D -m 0755 "dist/$BINARY" "$pkgdir/usr/bin/waitcmd"
           install -D -m 0644 completions/waitcmd \
             "$pkgdir/usr/share/bash-completion/completions/waitcmd"
 
@@ -64,6 +72,7 @@ jobs:
           Section: utils
           Priority: optional
           Architecture: ${DEB_ARCH}
+          Depends: libc6 (>= 2.35)
           Maintainer: waitcmd maintainers <noreply@example.invalid>
           Description: Buffer standard input before running a child program
            Reads and buffers standard input before launching a child program.
@@ -74,15 +83,17 @@ jobs:
 
       - name: Build macOS universal binary
         if: runner.os == 'macOS'
+        env:
+          BINARY: ${{ matrix.binary }}
         run: |
           mkdir -p dist
           clang -std=c11 -O2 -Wall -Wextra -Wpedantic \
-            -arch x86_64 -arch arm64 waitcmd.c -o dist/waitcmd
+            -arch x86_64 -arch arm64 waitcmd.c -o "dist/$BINARY"
 
       - name: Upload desktop binary
         uses: actions/upload-artifact@v4
         with:
-          name: waitcmd-${{ matrix.name }}
+          name: waitcmd-${{ matrix.name }}-binary
           path: dist/*
           if-no-files-found: error
 
@@ -183,3 +194,43 @@ jobs:
           name: waitcmd-termux-packages
           path: packages/*.deb
           if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs:
+      - desktop
+      - termux
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-assets
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 \
+            | sort -z \
+            | xargs -0 sha256sum > SHA256SUMS
+
+      - name: Attest release assets
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: release-assets/*
+
+      - name: Create release and upload assets
+        uses: softprops/action-gh-release@v3
+        with:
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: release-assets/*
