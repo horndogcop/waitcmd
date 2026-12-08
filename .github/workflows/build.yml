@@ -1,0 +1,110 @@
+name: Build waitcmd
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: Build ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            runner: windows-latest
+          - name: linux-x64
+            runner: ubuntu-latest
+          - name: macos-universal
+            runner: macos-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          cl /nologo /std:c11 /O2 /W4 /Fe:dist\waitcmd.exe waitcmd.c
+
+      - name: Build Linux
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p dist
+          cc -std=c11 -O2 -Wall -Wextra -Wpedantic waitcmd.c -o dist/waitcmd
+          mkdir -p completions
+          dist/waitcmd --print-bash-completion > completions/waitcmd
+
+      - name: Build macOS universal binary
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p dist
+          clang -std=c11 -O2 -Wall -Wextra -Wpedantic \
+            -arch x86_64 -arch arm64 waitcmd.c -o dist/waitcmd
+
+      - name: Upload desktop binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: waitcmd-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Upload Bash completion
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: waitcmd-bash-completion
+          path: completions/waitcmd
+          if-no-files-found: error
+
+  termux:
+    name: Build Android binaries for Termux
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Android NDK
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r27d
+          add-to-path: false
+
+      - name: Build Android binaries
+        env:
+          NDK_PATH: ${{ steps.ndk.outputs.ndk-path }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          TOOLCHAIN="$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin"
+
+          "$TOOLCHAIN/aarch64-linux-android24-clang" \
+            -std=c11 -O2 -Wall -Wextra -Wpedantic \
+            waitcmd.c -o dist/waitcmd-android-arm64
+
+          "$TOOLCHAIN/armv7a-linux-androideabi24-clang" \
+            -std=c11 -O2 -Wall -Wextra -Wpedantic \
+            waitcmd.c -o dist/waitcmd-android-arm
+
+          "$TOOLCHAIN/x86_64-linux-android24-clang" \
+            -std=c11 -O2 -Wall -Wextra -Wpedantic \
+            waitcmd.c -o dist/waitcmd-android-x86_64
+
+          "$TOOLCHAIN/i686-linux-android24-clang" \
+            -std=c11 -O2 -Wall -Wextra -Wpedantic \
+            waitcmd.c -o dist/waitcmd-android-x86
+
+      - name: Upload Android binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: waitcmd-termux-android
+          path: dist/*
+          if-no-files-found: error

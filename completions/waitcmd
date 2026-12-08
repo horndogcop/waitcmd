@@ -1,0 +1,74 @@
+_waitcmd()
+{
+    local cur="${COMP_WORDS[COMP_CWORD]}"
+    local word candidate i
+    local need_memory=0
+    local command_seen=0
+    local after_separator=0
+
+    COMPREPLY=()
+
+    # Parse wrapper arguments before the word being completed.
+    for ((i = 1; i < COMP_CWORD; i++)); do
+        word="${COMP_WORDS[i]}"
+
+        if (( after_separator )); then
+            command_seen=1
+            break
+        fi
+
+        if (( need_memory )); then
+            need_memory=0
+            continue
+        fi
+
+        case "$word" in
+            --)
+                after_separator=1
+                ;;
+            -m|--memory|--max-memory)
+                need_memory=1
+                ;;
+            --memory=*|--memory:*|--max-memory=*|--max-memory:*|-m=*)
+                ;;
+            -f|--fail|-s|--stream)
+                ;;
+            *)
+                command_seen=1
+                break
+                ;;
+        esac
+    done
+
+    if (( need_memory )); then
+        COMPREPLY=( $(compgen -W "1 10 20 64 128 256 512 1024" -- "$cur") )
+        return
+    fi
+
+    # After the child executable, offer file/path completion for its arguments.
+    if (( command_seen )); then
+        while IFS= read -r candidate; do
+            COMPREPLY+=( "$candidate" )
+        done < <(compgen -f -- "$cur")
+        return
+    fi
+
+    # At the child executable position, complete command names and paths.
+    if (( after_separator )) || [[ "$cur" != -* ]]; then
+        while IFS= read -r candidate; do
+            COMPREPLY+=( "$candidate" )
+        done < <(compgen -c -- "$cur")
+
+        while IFS= read -r candidate; do
+            COMPREPLY+=( "$candidate" )
+        done < <(compgen -f -- "$cur")
+
+        return
+    fi
+
+    COMPREPLY=( $(compgen -W \
+        "-m --memory --memory= --memory: --max-memory --max-memory= --max-memory: -m= -f --fail -s --stream --" \
+        -- "$cur") )
+}
+
+complete -o filenames -F _waitcmd waitcmd

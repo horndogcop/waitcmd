@@ -16,6 +16,14 @@ Windows with MSVC:
 cl /std:c11 /O2 waitcmd.c
 ```
 
+Packagers can omit the optional completion-output command by defining `WAITCMD_PACKAGED` when compiling:
+
+```sh
+cc -DWAITCMD_PACKAGED -std=c11 -O2 -Wall -Wextra waitcmd.c -o waitcmd
+```
+
+Windows builds do not include Bash completion support.
+
 ## Usage
 
 ```text
@@ -65,6 +73,17 @@ Windows example:
 ```bat
 producer.exe | waitcmd.exe /m:20 /stream -- tool.exe arg1
 ```
+
+## Bash completion
+
+Non-packaged POSIX builds provide `--print-bash-completion`, which writes the completion script to standard output. For example:
+
+```sh
+mkdir -p completions
+./waitcmd --print-bash-completion > completions/waitcmd
+```
+
+Install or source that file using a location supported by your Bash completion setup. The appropriate location varies by system. Packaged builds omit `--print-bash-completion`; the package manager should install the completion file. Windows builds do not include Bash completion support.
 
 ## Argument handling
 
