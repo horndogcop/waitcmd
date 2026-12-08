@@ -55,11 +55,20 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         env:
-          PACKAGE_VERSION: 0.1.${{ github.run_number }}
           DEB_ARCH: ${{ matrix.package_arch }}
           BINARY: ${{ matrix.binary }}
         run: |
           set -euo pipefail
+
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            PACKAGE_VERSION="${GITHUB_REF_NAME#v}"
+            if [[ ! "$PACKAGE_VERSION" =~ ^[0-9] ]]; then
+              echo "Release tag must be v followed by a version, e.g. v1.2.3." >&2
+              exit 1
+            fi
+          else
+            PACKAGE_VERSION="0.1.${GITHUB_RUN_NUMBER}"
+          fi
 
           mkdir -p dist packages
           cc -std=c11 -O2 -Wall -Wextra -Wpedantic waitcmd.c -o "dist/$BINARY"
@@ -114,8 +123,6 @@ jobs:
   termux:
     name: Build Termux packages
     runs-on: ubuntu-latest
-    env:
-      PACKAGE_VERSION: 0.1.${{ github.run_number }}
 
     steps:
       - uses: actions/checkout@v4
@@ -133,6 +140,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            PACKAGE_VERSION="${GITHUB_REF_NAME#v}"
+            if [[ ! "$PACKAGE_VERSION" =~ ^[0-9] ]]; then
+              echo "Release tag must be v followed by a version, e.g. v1.2.3." >&2
+              exit 1
+            fi
+          else
+            PACKAGE_VERSION="0.1.${GITHUB_RUN_NUMBER}"
+          fi
+
           mkdir -p dist packages
 
           TOOLCHAIN="$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin"
