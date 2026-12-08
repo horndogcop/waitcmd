@@ -10,27 +10,35 @@
 #include <windows.h>
 #include <io.h>
 #include <fcntl.h>
+#else
+#include <signal.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
+#if defined(WAITCMD_ENABLE_BASH_COMPLETION) && defined(_WIN32)
+#error "Bash completion support is not available on Windows"
+#endif
+
+#ifdef _WIN32
 typedef wchar_t argchar;
 #define A(s) L##s
 #define argcmp wcscmp
 #define argncmp wcsncmp
 #define arglen wcslen
 #define argstrtoull wcstoull
-#define argstrpbrk wcspbrk
 #else
-#include <signal.h>
-#include <sys/types.h>
-#include <sys/wait.h>
-#include <unistd.h>
-
 typedef char argchar;
 #define A(s) s
 #define argcmp strcmp
 #define argncmp strncmp
 #define arglen strlen
 #define argstrtoull strtoull
-#define argstrpbrk strpbrk
+#endif
+
+#if defined(WAITCMD_ENABLE_BASH_COMPLETION) && !defined(_WIN32)
+#include "bash_completion.h"
 #endif
 
 #define MIB (1024u * 1024u)
@@ -482,6 +490,17 @@ int main(int argc, char **argv) {
     for (; i < argc; i++) {
         const argchar *arg = argv[i];
 
+#if defined(WAITCMD_ENABLE_BASH_COMPLETION) && !defined(_WIN32)
+        if (argcmp(arg, A("--print-bash-completion")) == 0) {
+            size_t length = sizeof waitcmd_bash_completion - 1;
+            if (fwrite(waitcmd_bash_completion, 1, length, stdout) != length ||
+                fflush(stdout) == EOF) {
+                perror("writing bash completion");
+                return 1;
+            }
+            return 0;
+        } else
+#endif
         if (argcmp(arg, A("--")) == 0) {
             i++;
             break;
@@ -606,7 +625,7 @@ int main(int argc, char **argv) {
 
 #ifdef _WIN32
     ExitProcess((UINT)child_exit_code);
-    return 1; /* Unreachable. */
+    return 1;
 #else
     return (int)child_exit_code;
 #endif

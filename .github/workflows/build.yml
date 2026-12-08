@@ -19,7 +19,11 @@ jobs:
           - name: windows-x64
             runner: windows-latest
           - name: linux-x64
-            runner: ubuntu-latest
+            runner: ubuntu-24.04
+            package_arch: amd64
+          - name: linux-arm64
+            runner: ubuntu-24.04-arm
+            package_arch: arm64
           - name: macos-universal
             runner: macos-latest
 
@@ -33,13 +37,40 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           cl /nologo /std:c11 /O2 /W4 /Fe:dist\waitcmd.exe waitcmd.c
 
-      - name: Build Linux
+      - name: Build Linux and Debian package
         if: runner.os == 'Linux'
+        shell: bash
+        env:
+          PACKAGE_VERSION: 0.1.${{ github.run_number }}
+          DEB_ARCH: ${{ matrix.package_arch }}
         run: |
-          mkdir -p dist
+          set -euo pipefail
+
+          mkdir -p dist packages
           cc -std=c11 -O2 -Wall -Wextra -Wpedantic waitcmd.c -o dist/waitcmd
-          mkdir -p completions
-          dist/waitcmd --print-bash-completion > completions/waitcmd
+
+          pkgdir="$(mktemp -d)"
+          trap 'rm -rf "$pkgdir"' EXIT
+
+          install -D -m 0755 dist/waitcmd \
+            "$pkgdir/usr/bin/waitcmd"
+          install -D -m 0644 completions/waitcmd \
+            "$pkgdir/usr/share/bash-completion/completions/waitcmd"
+
+          mkdir -p "$pkgdir/DEBIAN"
+          cat > "$pkgdir/DEBIAN/control" <<EOF
+          Package: waitcmd
+          Version: ${PACKAGE_VERSION}
+          Section: utils
+          Priority: optional
+          Architecture: ${DEB_ARCH}
+          Maintainer: waitcmd maintainers <noreply@example.invalid>
+          Description: Buffer standard input before running a child program
+           Reads and buffers standard input before launching a child program.
+          EOF
+
+          dpkg-deb --build --root-owner-group \
+            "$pkgdir" "packages/waitcmd_${PACKAGE_VERSION}_${DEB_ARCH}.deb"
 
       - name: Build macOS universal binary
         if: runner.os == 'macOS'
@@ -55,17 +86,19 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-      - name: Upload Bash completion
+      - name: Upload Ubuntu/Debian package
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
-          name: waitcmd-bash-completion
-          path: completions/waitcmd
+          name: waitcmd-ubuntu-debian-${{ matrix.package_arch }}
+          path: packages/*.deb
           if-no-files-found: error
 
   termux:
-    name: Build Android binaries for Termux
+    name: Build Termux packages
     runs-on: ubuntu-latest
+    env:
+      PACKAGE_VERSION: 0.1.${{ github.run_number }}
 
     steps:
       - uses: actions/checkout@v4
@@ -77,13 +110,14 @@ jobs:
           ndk-version: r27d
           add-to-path: false
 
-      - name: Build Android binaries
+      - name: Build Termux binaries and packages
         env:
           NDK_PATH: ${{ steps.ndk.outputs.ndk-path }}
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p dist
+          mkdir -p dist packages
+
           TOOLCHAIN="$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin"
 
           "$TOOLCHAIN/aarch64-linux-android24-clang" \
@@ -102,9 +136,50 @@ jobs:
             -std=c11 -O2 -Wall -Wextra -Wpedantic \
             waitcmd.c -o dist/waitcmd-android-x86
 
+          for spec in \
+            "aarch64:waitcmd-android-arm64" \
+            "arm:waitcmd-android-arm" \
+            "x86_64:waitcmd-android-x86_64" \
+            "i686:waitcmd-android-x86"
+          do
+            arch="${spec%%:*}"
+            binary="${spec#*:}"
+            pkgdir="$(mktemp -d)"
+            trap 'rm -rf "$pkgdir"' EXIT
+
+            install -D -m 0755 "dist/$binary" \
+              "$pkgdir/data/data/com.termux/files/usr/bin/waitcmd"
+            install -D -m 0644 completions/waitcmd \
+              "$pkgdir/data/data/com.termux/files/usr/share/bash-completion/completions/waitcmd"
+
+            mkdir -p "$pkgdir/DEBIAN"
+            cat > "$pkgdir/DEBIAN/control" <<EOF
+          Package: waitcmd
+          Version: ${PACKAGE_VERSION}
+          Section: utils
+          Priority: optional
+          Architecture: ${arch}
+          Maintainer: waitcmd maintainers <noreply@example.invalid>
+          Description: Buffer standard input before running a child program
+           Reads and buffers standard input before launching a child program.
+          EOF
+
+            dpkg-deb --build --root-owner-group \
+              "$pkgdir" "packages/waitcmd-termux_${PACKAGE_VERSION}_${arch}.deb"
+            rm -rf "$pkgdir"
+            trap - EXIT
+          done
+
       - name: Upload Android binaries
         uses: actions/upload-artifact@v4
         with:
-          name: waitcmd-termux-android
+          name: waitcmd-termux-android-binaries
           path: dist/*
+          if-no-files-found: error
+
+      - name: Upload Termux packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: waitcmd-termux-packages
+          path: packages/*.deb
           if-no-files-found: error

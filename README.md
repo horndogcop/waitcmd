@@ -1,6 +1,6 @@
 # waitcmd
 
-`waitcmd` reads standard input before launching a child program and connects the child’s stdin to that input. It stores data in memory and does not use a temporary file.
+`waitcmd` reads standard input before launching a child program and connects the child's stdin to that input. It stores data in memory and does not use a temporary file.
 
 ## Build
 
@@ -16,13 +16,7 @@ Windows with MSVC:
 cl /std:c11 /O2 waitcmd.c
 ```
 
-Packagers can omit the optional completion-output command by defining `WAITCMD_PACKAGED` when compiling:
-
-```sh
-cc -DWAITCMD_PACKAGED -std=c11 -O2 -Wall -Wextra waitcmd.c -o waitcmd
-```
-
-Windows builds do not include Bash completion support.
+To include Bash completion support in a POSIX build, generate `bash_completion.h` from `completions/waitcmd`, then compile with `-DWAITCMD_ENABLE_BASH_COMPLETION`. Windows builds do not support this feature.
 
 ## Usage
 
@@ -36,9 +30,7 @@ Options go before the executable. Use `--` if the executable name begins with `-
 - `-f`, `--fail`: if input exceeds the limit, report an error and do not start the child. This is the default.
 - `-s`, `--stream`: if input exceeds the limit, start the child and stream input to it.
 
-On Windows, slash-style options are also accepted: `/m:MiB`, `/memory:MiB`, `/max-memory:MiB`, `/fail`, and `/stream`. Slash-style options are not recognized on other platforms.
-
-The size is specified in whole MiB. The limit applies to input retained in the buffer; it is not a cap on the program’s total memory use.
+The size is specified in whole MiB. The limit applies to input retained in the buffer; it is not a cap on the program's total memory use.
 
 ## Modes
 
@@ -68,22 +60,9 @@ Start `jq` if input exceeds 20 MiB, then stream the remaining input:
 producer | ./waitcmd -m 20 --stream jq .
 ```
 
-Windows example:
-
-```bat
-producer.exe | waitcmd.exe /m:20 /stream -- tool.exe arg1
-```
-
 ## Bash completion
 
-Non-packaged POSIX builds provide `--print-bash-completion`, which writes the completion script to standard output. For example:
-
-```sh
-mkdir -p completions
-./waitcmd --print-bash-completion > completions/waitcmd
-```
-
-Install or source that file using a location supported by your Bash completion setup. The appropriate location varies by system. Packaged builds omit `--print-bash-completion`; the package manager should install the completion file. Windows builds do not include Bash completion support.
+POSIX builds compiled with `-DWAITCMD_ENABLE_BASH_COMPLETION` provide `--print-bash-completion`, which writes the embedded completion script to standard output. Builds without that option, and all Windows builds, omit this command.
 
 ## Argument handling
 
@@ -99,18 +78,18 @@ On Windows, `CreateProcessW` accepts a command-line string rather than an argume
 
 ## Exit status
 
-On POSIX systems, `waitcmd` returns the child’s normal exit status, or `128 + signal number` if the child was terminated by a signal. On Windows, it propagates the child’s 32-bit exit code. Input-limit errors, launch failures, and I/O errors return a nonzero status.
+On POSIX systems, `waitcmd` returns the child's normal exit status, or `128 + signal number` if the child was terminated by a signal. On Windows, it propagates the child's 32-bit exit code. Input-limit errors, launch failures, and I/O errors return a nonzero status.
 
 ## Authoring credit
 
-Program written by GPT-6 Luna and Claude Haiku 5.5, via Duck.ai (DuckDuckGo), from the user’s requirements and review.
+Program written by GPT-6 Luna and Claude Haiku 5.5, via Duck.ai (DuckDuckGo), from the user's requirements and review.
 
 ## License
 
 This software is dedicated to the public domain under the Unlicense. To the extent that the dedication is not effective, the authors grant permission to use, copy, modify, publish, distribute, sublicense, and sell the software for any purpose, without restriction.
 
-THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.
 
 ## References
 
-The moreutils `sponge(1)` manual describes a related tool: `sponge` reads standard input before writing it to a file. Unlike `sponge`, `waitcmd` passes the buffered input to a child program’s stdin.
+The moreutils `sponge(1)` manual describes a related tool: `sponge` reads standard input before writing it to a file. Unlike `sponge`, `waitcmd` passes the buffered input to a child program's stdin.

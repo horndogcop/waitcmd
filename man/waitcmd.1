@@ -1,0 +1,109 @@
+.TH WAITCMD 1 "December 2026" "waitcmd" "User Commands"
+.SH NAME
+waitcmd \- buffer standard input before running a child program
+.SH SYNOPSIS
+.B waitcmd
+.RB [ \-m
+.IR MiB | \-\-memory
+.IR MiB ]
+.RB [ \-f | \-\-fail
+.RB | \-s | \-\-stream ]
+.RB [ \-\- ]
+.I executable
+.RI [ arguments ...]
+.br
+.B waitcmd
+.B \-\-print-bash-completion
+.SH DESCRIPTION
+.B waitcmd
+reads standard input and passes it to a child program's standard input.
+It buffers input in memory and does not use temporary files.
+
+By default, the child is started after standard input reaches end-of-file.
+The default buffer limit is 10 MiB. If the input exceeds the limit, the
+default behavior is to report an error and not start the child.
+
+In stream mode, input is buffered until the limit is exceeded. At that
+point,
+.B waitcmd
+starts the child, sends it the buffered data, and forwards subsequent
+input as it is read. It may read one additional input chunk before
+detecting that the limit has been exceeded.
+.SH OPTIONS
+.TP
+.BR \-m " " MiB ", " \-\-memory " " MiB ", " \-\-max-memory " " MiB
+Set the maximum amount of input retained in the buffer, in whole MiB.
+The default is 10 MiB. The limit applies to buffered input, not to the
+program's total memory use.
+.TP
+.BR \-f ", " \-\-fail
+Fail if input exceeds the configured limit. Do not start the child.
+This is the default mode.
+.TP
+.BR \-s ", " \-\-stream
+If input exceeds the limit, start the child and stream the buffered and
+remaining input to it.
+.TP
+.BR \-\-
+End option processing. Use this when the executable name begins with a
+hyphen.
+.TP
+.B \-\-print-bash-completion
+Write the Bash completion script to standard output and exit. This option
+is available only in builds that include Bash completion support.
+.SH ARGUMENTS
+The executable and its arguments follow the options. Arguments are passed
+directly to the child; no shell is invoked. Shell quoting is needed when
+entering arguments in the calling shell, but shell operators are not
+interpreted by
+.BR waitcmd .
+.PP
+To invoke a shell intentionally, specify the shell as the child program,
+for example:
+.PP
+.nf
+producer | waitcmd sh -c 'some-command'
+.fi
+.SH INPUT AND PROCESSING
+Input is passed as bytes, including NUL bytes.
+.PP
+In fail mode, the child is not run unless the complete input fits within
+the configured limit. In stream mode, input that fits within the limit
+is still held until end-of-file; the child starts early only when the
+limit is exceeded.
+.PP
+The child must read its standard input for the pipe to make progress.
+.SH EXIT STATUS
+On normal completion,
+.B waitcmd
+returns the child's exit status. If the child is terminated by a signal,
+.B waitcmd
+returns 128 plus the signal number.
+.PP
+Input-limit errors, process-launch failures, and input/output errors
+produce a nonzero status.
+.SH EXAMPLES
+Run
+.B jq
+after input reaches end-of-file, allowing up to 20 MiB:
+.PP
+.nf
+producer | waitcmd --memory 20 jq .
+.fi
+.PP
+Reject input larger than 20 MiB without running
+.BR jq :
+.PP
+.nf
+producer | waitcmd -m 20 --fail jq .
+.fi
+.PP
+Start
+.B jq
+and stream input if it exceeds 20 MiB:
+.PP
+.nf
+producer | waitcmd -m 20 --stream jq .
+.fi
+.SH SEE ALSO
+.BR sh (1)
